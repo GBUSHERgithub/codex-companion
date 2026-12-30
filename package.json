@@ -1,0 +1,41 @@
+{
+  "name": "codex-companion",
+  "version": "0.5.26",
+  "description": "Codex Companion Mini • Personal для Windows",
+  "author": "GBUSHERgithub",
+  "private": true,
+  "main": "src/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.cjs",
+    "dist:win": "electron-builder --win zip --x64"
+  },
+  "dependencies": {
+    "ssh2": "1.17.0"
+  },
+  "devDependencies": {
+    "electron": "45.0.0",
+    "electron-builder": "26.15.3"
+  },
+  "build": {
+    "appId": "org.example.codex-companion.public",
+    "productName": "Codex Companion Public",
+    "asar": true,
+    "npmRebuild": false,
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json",
+      "README.md",
+      "THIRD_PARTY_NOTICES.md"
+    ],
+    "win": {
+      "target": "zip",
+      "signExecutable": false,
+      "artifactName": "Codex-Companion-${version}-Windows-x64.zip"
+    }
+  }
+}
