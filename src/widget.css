@@ -1,0 +1,124 @@
+:root {
+  color-scheme: light;
+  --surface: #fcfdff;
+  --panel: linear-gradient(146deg, #fffffff2, #edf3fff0);
+  --ink: #142032;
+  --text: #465168;
+  --soft: #52617a;
+  --border: #a0adbf65;
+  --line: #283c6b20;
+  --track: #8596bb44;
+  --primary: #00a999;
+  --primary-end: #139dde;
+  --secondary: #676df9;
+  --secondary-end: #9b66e9;
+  --blue: #3166de;
+  --mint: #008371;
+  --alert: #c83933;
+  --amber: #c57705;
+  --amber-ink: #965200;
+  --hover: #182d5010;
+  font: 400 12px/1.35 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --surface: #12161e;
+  --panel: linear-gradient(146deg, #1c2844eb, #111b33ef);
+  --ink: #f5f7ff;
+  --text: #c1c9dc;
+  --soft: #b1bed6;
+  --border: #d0ddff3d;
+  --line: #d1e2ff23;
+  --track: #b7c2ec35;
+  --primary: #4ee1c4;
+  --primary-end: #51caff;
+  --secondary: #9d98ff;
+  --secondary-end: #c59aff;
+  --blue: #90b8ff;
+  --mint: #5ee1c7;
+  --alert: #ff9286;
+  --amber: #ffc166;
+  --amber-ink: #ffc166;
+  --hover: #dfeaff15;
+}
+:root[data-glass=off] { --panel: var(--surface) }
+* { box-sizing:border-box }
+html,body { background:transparent; color:var(--ink); margin:0; width:100%; height:100%; overflow:hidden; user-select:none }
+[hidden] { display:none !important }
+button { border:none; background:transparent; color:inherit; font:inherit; padding:0; cursor:pointer; display:grid; place-items:center; transition:background .15s; -webkit-app-region:no-drag }
+button:disabled { opacity:.65; cursor:wait }
+button:focus-visible { outline:1px solid var(--blue); outline-offset:-1px }
+svg { fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; width:15px; height:15px }
+svg, img { display:block; pointer-events:none }
+b { font-weight:600 }
+#card-panel,#widget-button { background:var(--panel); border:1px solid var(--border); box-shadow:inset 0 1px 0 #fff1 }
+:root[data-glass=on] :is(#card-panel,#widget-button) { backdrop-filter:blur(20px) saturate(135%) }
+/* 2px border + 13px padding + 32px header + 4px list gap + 27px per task. */
+#card-panel { width:100%; height:100%; padding:8px 10px 5px; border-radius:15px; position:relative; animation:reveal .17s ease-out }
+header { display:flex; align-items:center; height:32px; padding-bottom:7px; border-bottom:1px solid var(--line) }
+header button { flex:none; color:var(--soft); width:23px; height:24px; border-radius:7px }
+header button:last-child { margin-right:-4px }
+header button:hover,.task-row:hover { background:var(--hover); color:var(--ink) }
+#pin-button[aria-pressed=true] { color:var(--mint) }
+#pin-button[aria-pressed=true] svg { fill:currentColor }
+.meters { flex:1; min-width:0; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.17fr); gap:13px; margin-right:9px }
+.meters:has(#secondary[hidden]) { grid-template-columns:1fr }
+.meter { --tone:var(--primary); --end:var(--primary-end); display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px; font-size:11.5px; line-height:1.1 }
+#secondary { --tone:var(--secondary); --end:var(--secondary-end) }
+.period { color:var(--text); overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.track { grid-column:1/-1; height:3px; border-radius:3px; overflow:hidden; background:var(--track) }
+.track i { display:block; border-radius:3px; height:100%; width:0; background:linear-gradient(to right,var(--tone),var(--end)); transition:width .23s }
+.meter.low .track i { background:var(--amber) }
+.meter.depleted .track i { background:var(--alert) }
+.meter.low b,body.low #widget-value { color:var(--amber-ink) }
+.meter.depleted b,body.depleted #widget-value { color:var(--alert) }
+.meter.depleted .track,body.depleted .ring circle:first-child { --track:color-mix(in srgb,var(--alert) 20%,transparent) }
+#task-list { margin:4px -5px 0; max-height:calc(100% - 36px); overflow-x:hidden; overflow-y:auto; scrollbar-width:thin; scrollbar-color:var(--track) transparent }
+.task-row { width:100%; height:27px; grid-template-columns:16px minmax(0,1fr) auto; gap:7px; padding:0 5px; text-align:left; border-radius:7px }
+.task-title { display:block; width:100%; min-width:0; font-size:12.5px; font-weight:500; letter-spacing:-.11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.task-row time { justify-self:end; text-align:right; min-width:32px; font-size:11px; color:var(--soft); white-space:nowrap; font-variant-numeric:tabular-nums }
+.task-icon,#task-badge { display:grid; place-items:center; width:16px; height:16px; border-radius:50% }
+.task-icon svg { width:12px; height:12px; stroke-width:2.9 }
+.task-icon[data-state=ask],#task-badge[data-state=ask] { background:#ffbf67; color:#432804 }
+.task-icon[data-state=done] { background:color-mix(in srgb,var(--mint) 16%,transparent); color:var(--mint) }
+.task-icon[data-state=work] { width:14px; height:14px; border:2px solid color-mix(in srgb,var(--blue) 24%,transparent); border-top-color:var(--blue); border-right-color:var(--blue); animation:spin 1.65s linear infinite }
+.placeholder { height:27px; display:flex; align-items:center; gap:7px; padding:0 5px; color:var(--soft); font-size:12px }
+#widget-error { position:absolute; inset:auto 5px 4px; background:var(--surface); color:var(--alert); font-size:11.5px; padding:5px 7px; border-radius:9px; max-height:calc(100% - 8px); overflow:auto; overflow-wrap:anywhere }
+#widget-shell { position:absolute; top:50%; right:0; transform:translateY(-50%); width:36px; height:54px; touch-action:none }
+#widget-button { display:flex; justify-content:center; align-items:center; flex-direction:column; gap:2px; width:100%; height:100%; border-right:0; border-radius:14px 0 0 14px; touch-action:none }
+#widget-button:hover { box-shadow:inset 0 0 0 1px var(--border) }
+#widget-button>* { pointer-events:none }
+#widget-shell.folded { width:8px }
+.folded #widget-button { border-radius:6px 0 0 6px; cursor:pointer }
+.folded #widget-button>* { display:none }
+.folded #widget-button::before { content:''; width:2px; height:20px; border-radius:2px; background:var(--border) }
+.working .folded #widget-button::before { background:var(--blue) }
+.folded #widget-button:has([data-state=done])::before { background:var(--mint) }
+.folded #widget-button:has([data-state=ask])::before { background:#f5a838 }
+.folded[data-quota=low] { --dot:var(--amber) }
+.folded[data-quota=depleted] { --dot:var(--alert) }
+.folded[data-quota]:not([data-quota=""]) #widget-button::after { content:''; position:absolute; bottom:6px; right:2px; width:4px; height:4px; border-radius:50%; background:var(--dot) }
+#widget-shell:not(.folded) #widget-button { animation:reveal .15s ease-out }
+.orbit { width:27px; height:27px; display:grid; place-items:center; position:relative }
+.orbit img { width:18px; height:18px }
+.ring { position:absolute; inset:0; width:27px; height:27px; transform:rotate(-90deg); stroke:var(--track); stroke-width:3.6 }
+#widget-ring-fill { stroke:var(--primary) }
+.low #widget-ring-fill { stroke:var(--amber) }
+.depleted #widget-ring-fill { stroke:var(--alert) }
+body.depleted .ring circle:first-child { stroke:var(--track) }
+.working .ring { animation:spin 3.5s linear infinite }
+/* Keep activity visible even at a full, empty or unavailable quota. */
+.working.flat .orbit::before { content:''; position:absolute; inset:3px; border-radius:50%; border:1.5px solid transparent; border-right-color:var(--blue); animation:spin 2s linear infinite }
+#task-badge { position:absolute; right:-1px; bottom:0; width:11px; height:11px; box-shadow:0 0 0 1px var(--surface); color:#112531; background:#54e5be }
+#task-badge svg { width:9px; height:9px; stroke-width:3.25 }
+#widget-value { font-size:11px; letter-spacing:-.15px; line-height:1.1 }
+.stale .track i,.stale #widget-ring-fill,.tasks-stale .task-row { opacity:.55 }
+.stale .track i { background:var(--soft) }
+.stale #widget-ring-fill { stroke:var(--soft) }
+.tasks-stale .task-icon { animation:none }
+.stale b { color:var(--soft) }
+@keyframes reveal { from{opacity:.4;transform:translateX(5px)} to{opacity:1;transform:none} }
+@keyframes spin { from{transform:rotate(-90deg)} to{transform:rotate(270deg)} }
+@media(prefers-reduced-motion:reduce){ *,*::before { animation:none !important; transition:none !important } }

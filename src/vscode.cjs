@@ -20,9 +20,9 @@ async function findVSCode(env = process.env) {
   throw new Error('VS Code не найден. Установи Visual Studio Code для Windows.');
 }
 
-async function launchVSCode({ executable, proxyUrl, userData, signal, environment = process.env, home = os.homedir(), bypassCorporate = false }) {
+async function launchVSCode({ executable, proxyUrl, userData, signal, newWindow = false, environment = process.env, home = os.homedir() }) {
   if (!proxyUrl) throw new Error('Подключи прокси, чтобы открыть VS Code.');
-  const env = proxyEnvironment(environment, proxyUrl, bypassCorporate);
+  const env = proxyEnvironment(environment, proxyUrl);
   for (const key of Object.keys(env)) {
     if (['electron_run_as_node', 'vscode_ipc_hook_cli', 'vscode_portable'].includes(key.toLowerCase())) delete env[key];
   }
@@ -32,7 +32,8 @@ async function launchVSCode({ executable, proxyUrl, userData, signal, environmen
     .catch(error => { if (error.code !== 'EEXIST') throw error; });
   signal?.throwIfAborted();
   const args = ['--user-data-dir', userData, '--extensions-dir', path.join(home, '.vscode', 'extensions'),
-    `--proxy-server=${env.HTTPS_PROXY}`, require("./network-policy.cjs").bypass];
+    `--proxy-server=${env.HTTPS_PROXY}`];
+  if (newWindow) args.push('--new-window');
   const child = spawn(executable, args, { env, detached: true, stdio: 'ignore' });
   await new Promise((resolve, reject) => {
     child.once('spawn', resolve);

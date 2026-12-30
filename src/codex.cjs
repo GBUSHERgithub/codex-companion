@@ -30,6 +30,54 @@ function checkCancelled(signal) { if (signal?.aborted) throw cancelled(); }
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const winPath = value => typeof value === 'string' ? path.win32.normalize(value).toLowerCase() : '';
 const isPackageDesktop = value => /\\windowsapps\\openai\.codex_[^\\]+\\app\\chatgpt\.exe$/i.test(value || '');
+// Start the registered App execution alias, never a bare WindowsApps binary.
+// CreateProcess resolves the alias while preserving per-process environment and flags.
+const family = 'OpenAI.Codex_2p2nqsd0c76g0';
+const desktopAlias = 'chatgpt-desktop.exe';
+const resolveAliasScript = String.raw`
+  $pkg = Get-AppxPackage -Name OpenAI.Codex | Where-Object { $_.PackageFamilyName -eq '${family}' } |
+    Sort-Object Version -Descending | Select-Object -First 1
+  if (!$pkg -or $pkg.Status -ne 'Ok') { return }
+  $manifest = Get-AppxPackageManifest -Package $pkg.PackageFullName
+  $entry = $manifest.Package.Applications.Application | Where-Object { $_.Id -eq 'App' }
+  if (!$entry -or $entry.Executable.Replace('/','\') -ne 'app\ChatGPT.exe') { return }
+  $aliases = @($entry.Extensions.Extension | Where-Object { $_.Category -eq 'windows.appExecutionAlias' } |
+      ForEach-Object { $_.AppExecutionAlias.ExecutionAlias.Alias })
+  if ($aliases -notcontains '${desktopAlias}') { return }
+  $file = Join-Path $env:LOCALAPPDATA '${path.win32.join("Microsoft", "WindowsApps", family, desktopAlias)}'
+  $item = Get-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+  if (!$item -or $item.PSIsContainer -or !($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return }
+  [pscustomobject]@{
+    desktop = Join-Path $pkg.InstallLocation 'app\ChatGPT.exe'
+    aliasPath = $item.FullName
+    packageName = $pkg.PackageFullName
+  } | ConvertTo-Json -Compress
+`;
+const verifyIdentityScript = String.raw`
+  $expected = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd())) | ConvertFrom-Json
+  Add-Type -TypeDefinition @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class CompanionPackage {
+  [DllImport("kernel32.dll", CharSet=CharSet.Unicode, ExactSpelling=true)]
+  public static extern int GetPackageFullName(IntPtr process, ref uint length, StringBuilder name);
+}
+'@
+  $id = [int]$expected.pid
+  $process = Get-Process -Id $id -ErrorAction SilentlyContinue
+  if (!$process) { return }
+  try {
+    [uint32]$size = 1024
+    $name = New-Object Text.StringBuilder 1024
+    $rc = [CompanionPackage]::GetPackageFullName($process.Handle, [ref]$size, $name)
+    if ($rc -ne 0 -or $name.ToString() -ne $expected.packageName) { 'identity'; return }
+    $row = Get-CimInstance Win32_Process -Filter "ProcessId=$id"
+    if (!$row -or $row.ExecutablePath -ne $expected.desktop -or !$row.CommandLine -or $process.HasExited) { return }
+    if ($expected.proxy -and ($row.CommandLine.Replace('"','').Split(' ') -notcontains ('--proxy-server=' + $expected.proxy))) { 'proxy'; return }
+    'ok'
+  } finally { $process.Dispose() }
+`;
 const validStartedTicks = value => typeof value === 'string' && /^[1-9][0-9]{17,18}$/.test(value);
 // Use one Windows API at both reads. Keep Int64 ticks as text through JSON/JS.
 const processIdentityScript = `function Get-ProcessStartedTicks($process) {
@@ -68,7 +116,7 @@ function diagnosticStderr(buffer) {
     .slice(0, MAX_DIAGNOSTIC_STDERR);
 }
 
-function proxyEnvironment(base, proxyUrl, bypassCorporate = false) {
+function proxyEnvironment(base, proxyUrl) {
   const result = { ...base };
   if (!proxyUrl) return result;
   let url;
@@ -83,7 +131,7 @@ function proxyEnvironment(base, proxyUrl, bypassCorporate = false) {
   const proxy = url.origin;
   return Object.assign(result, {
     HTTP_PROXY: proxy, HTTPS_PROXY: proxy, ALL_PROXY: proxy,
-    NO_PROXY: require("./network-policy.cjs").noProxy, NODE_USE_ENV_PROXY: '1',
+    NO_PROXY: 'localhost,127.0.0.1,::1', NODE_USE_ENV_PROXY: '1',
   });
 }
 
@@ -366,14 +414,40 @@ function createBackend(dependencies = {}) {
     return { desktopPath, cliPath };
   }
 
-  async function launchCodex({ desktopPath, proxyUrl, signal, bypassCorporate = false }) {
+  async function getDesktopAlias(desktopPath, signal) {
+    let info;
+    try {
+      info = JSON.parse(await powershell('resolve-app-alias', resolveAliasScript, 10000, signal));
+    } catch { checkCancelled(signal); }
+    const local = environment.LOCALAPPDATA;
+    if (!local || !record(info) || winPath(info.desktop) !== winPath(desktopPath) ||
+        winPath(info.aliasPath) !== winPath(path.win32.join(local, 'Microsoft','WindowsApps',family,desktopAlias)) ||
+        info.packageName !== path.win32.basename(path.win32.dirname(path.win32.dirname(desktopPath)))) {
+      throw failure('DESKTOP_ALIAS_MISSING', 'Не найден системный псевдоним chatgpt-desktop.exe для этой версии ChatGPT. Проверь обновление приложения и его псевдонимы в Windows.');
+    }
+    return info;
+  }
+  async function verifyDesktop(info, pid, proxy, signal) {
+    const input = Buffer.from(JSON.stringify({ pid, packageName: info.packageName, desktop: info.desktop, proxy })).toString('base64');
+    const status = (await powershell('verify-package-identity', verifyIdentityScript, 12000, signal, input)).trim();
+    if (status !== 'ok') {
+      const reason = status === 'proxy' ? 'Не удалось подтвердить прокси ChatGPT' :
+        status === 'identity' ? 'Windows запустила ChatGPT без ожидаемого идентификатора пакета' :
+          'Не удалось подтвердить запуск пакетной версии ChatGPT';
+      throw stageFailure('DESKTOP_IDENTITY_FAILED', reason, 'verify-package-identity');
+    }
+  }
+  async function launchCodex({ desktopPath, proxyUrl, signal }) {
     checkCancelled(signal);
     if (platform !== 'win32') throw failure('WINDOWS_REQUIRED', 'Запуск Codex из этого приложения доступен в Windows.');
     if (!isPackageDesktop(desktopPath) || !await exists(desktopPath)) throw failure('DESKTOP_NOT_FOUND', 'Не найдено установленное приложение OpenAI.Codex.');
     checkCancelled(signal);
-    const childEnvironment = proxyEnvironment(environment, proxyUrl, bypassCorporate);
+    const childEnvironment = proxyEnvironment(environment, proxyUrl);
     const removedEnvironmentKeys = Object.keys(childEnvironment).filter(key => DESKTOP_PARENT_ENV.has(key.toLowerCase()));
     for (const key of removedEnvironmentKeys) delete childEnvironment[key];
+    // Resolve before selecting or stopping any running instance.
+    const info = await getDesktopAlias(desktopPath, signal);
+    checkCancelled(signal);
     const targets = selectOwnedProcesses(await processSnapshot(signal), desktopPath);
     checkCancelled(signal);
     log('stop-desktop', 'selected', { rootCount: targets.filter(item => item.isRoot).length, processCount: targets.length });
@@ -469,13 +543,13 @@ function createBackend(dependencies = {}) {
     const launchStartedAt = Date.now();
     log('launch-desktop', 'started', { restarted: targets.some(item => item.isRoot), windowsHide: false,
       workingDirectory: 'desktop-directory', removedEnvironmentKeys });
-    return new Promise((resolve, reject) => {
+    const result = await new Promise((resolve, reject) => {
       let child;
       try {
-        const args = proxyUrl ? [`--proxy-server=${childEnvironment.HTTP_PROXY}`, require("./network-policy.cjs").bypass] : [];
+        const args = proxyUrl ? [`--proxy-server=${childEnvironment.HTTP_PROXY}`] : [];
         // windowsHide sets SW_HIDE even for GUI executables on Windows. Only
         // PowerShell/CLI helpers should be hidden; the desktop needs a normal show state.
-        child = start(desktopPath, args, { windowsHide: false, cwd: path.win32.dirname(desktopPath),
+        child = start(info.aliasPath, args, { windowsHide: false, cwd: path.win32.dirname(desktopPath),
           shell: false, detached: true, stdio: 'ignore', env: childEnvironment });
         child.once('error', error => {
           log('launch-desktop', 'failed', { durationMs: Date.now() - launchStartedAt, errorCode: 'DESKTOP_START_FAILED', systemErrorCode: /^[A-Z0-9_]{1,40}$/.test(error.code || '') ? error.code : null });
@@ -483,7 +557,6 @@ function createBackend(dependencies = {}) {
         });
         child.once('spawn', () => {
           child.unref();
-          log('launch-desktop', 'completed', { durationMs: Date.now() - launchStartedAt, pid: child.pid });
           resolve({ pid: child.pid, restarted: targets.some(item => item.isRoot) });
         });
       } catch (error) {
@@ -491,14 +564,17 @@ function createBackend(dependencies = {}) {
         reject(stageFailure('DESKTOP_START_FAILED', 'Не удалось запустить Codex', 'launch-desktop'));
       }
     });
+    await verifyDesktop(info, result.pid, proxyUrl ? childEnvironment.HTTP_PROXY : null, signal);
+    log('launch-desktop', 'completed', { durationMs: Date.now() - launchStartedAt, pid: result.pid, packageVerified: true });
+    return result;
   }
 
-  async function readUsage({ cliPath, proxyUrl, timeoutMs = 15000, signal, bypassCorporate = false }) {
+  async function readUsage({ cliPath, proxyUrl, timeoutMs = 15000, signal }) {
     checkCancelled(signal);
     if (!await exists(cliPath)) throw failure('CLI_NOT_FOUND', 'Не найден codex.exe для чтения лимитов. Откройте Codex и повторите поиск.');
     checkCancelled(signal);
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw failure('INVALID_TIMEOUT', 'Неверное время ожидания лимитов.');
-    const childEnvironment = proxyEnvironment(environment, proxyUrl, bypassCorporate);
+    const childEnvironment = proxyEnvironment(environment, proxyUrl);
     const usageStartedAt = Date.now();
     log('read-usage', 'started');
     return new Promise((resolve, reject) => {
@@ -577,7 +653,22 @@ function createBackend(dependencies = {}) {
     });
   }
 
-  return { discoverCodex, launchCodex, readUsage };
+  // An OS deep link can start a fresh copy without the required proxy flags.
+  // Pass only a boolean back to the app. Never log process command lines.
+  async function runningWithProxy(desktopPath, proxyUrl) {
+    if (!isPackageDesktop(desktopPath) || !proxyUrl) return false;
+    const proxy = proxyEnvironment({}, proxyUrl).HTTP_PROXY;
+    const input = Buffer.from(JSON.stringify({ desktopPath, proxy })).toString('base64');
+    const check = await powershell('verify-desktop-proxy', `
+      $expected = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd())) | ConvertFrom-Json
+      $roots = @(Get-CimInstance Win32_Process -Filter "Name='ChatGPT.exe'" | Where-Object {
+        $_.ExecutablePath -eq $expected.desktopPath -and $_.CommandLine -notmatch ' --type='
+      })
+      if ($roots.Count -eq 1 -and ($roots[0].CommandLine.Replace('"','').Split(' ') -contains ('--proxy-server=' + $expected.proxy))) { 'yes' }
+    `, 7000, undefined, input);
+    return check.trim() === 'yes';
+  }
+  return { discoverCodex, launchCodex, readUsage, runningWithProxy, getDesktopAlias, verifyDesktop };
 }
 
 module.exports = { ...createBackend(), createBackend, proxyEnvironment, _test: { createBackend, normalizeUsage, proxyEnvironment, selectOwnedProcesses, processIdentityScript, processTargetsScript, encodeProcessTargets } };

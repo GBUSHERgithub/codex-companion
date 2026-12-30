@@ -21,8 +21,6 @@ const ERRORS = Object.freeze({
   CISCO_INTERACTION_REQUIRED: 'Cisco требует ручного действия: браузер, подтверждение или другой способ входа. Откройте Cisco.',
   CISCO_UNSUPPORTED_PROMPT: 'Cisco запросил неподдерживаемое поле. Автоматический ввод остановлен; откройте Cisco.',
   CISCO_TIMEOUT: 'Cisco не подтвердил результат вовремя. Проверьте состояние в штатном приложении.',
-  CISCO_POSTURE_UPLOAD: 'Cisco не подтвердил подключение. Не удалось отправить результаты проверки устройства (HostScan). Проверьте доступность VPN-шлюза или обратитесь к администратору.',
-  CISCO_UI_NOT_FOUND: 'Окно Cisco Secure Client недоступно. Проверьте установку клиента Cisco.',
   CISCO_CANCELLED: 'Операция Cisco отменена. Текущее состояние VPN можно проверить в Cisco.',
   CISCO_PROCESS_FAILED: 'Не удалось выполнить штатную команду Cisco.',
   CISCO_OUTPUT_LIMIT: 'Cisco вернул слишком большой ответ. Автоматическая операция остановлена.',
@@ -97,27 +95,6 @@ async function openCiscoUi(cliPath) {
   return false;
 }
 
-// Best-effort diagnostic only. Never send raw event messages to Electron:
-// the posture log may contain server names or other private information.
-function postureUploadFailed(since, signal) {
-  if (!Number.isSafeInteger(since) || since < 0 || signal?.aborted) return Promise.resolve(false);
-  const script = `
-    $ErrorActionPreference='Stop'
-    $start=[DateTimeOffset]::FromUnixTimeMilliseconds(${since}).LocalDateTime
-    $filter=@{LogName='Cisco Secure Client - Secure Firewall Posture';ProviderName='csc_cscan';Id=259;StartTime=$start}
-    try {
-      foreach ($event in (Get-WinEvent -FilterHashtable $filter -MaxEvents 100)) {
-        if ($event.Message -match 'failed to post scan') { [Console]::Write('UPLOAD_FAILED'); break }
-      }
-    } catch { }
-  `;
-  const powershell = path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  return new Promise(resolve => execFile(powershell,
-    ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
-    { windowsHide:true, timeout:5000, maxBuffer:4096, signal },
-    (error, stdout) => resolve(!error && stdout.trim() === 'UPLOAD_FAILED')));
-}
-
 function validateProfile(value) {
   try {
     if (!value || !noControls(value.username) || !value.username.trim() || value.username.length > 256 ||
@@ -153,8 +130,7 @@ function blockedOutput(text) {
 
 function createCiscoBackend({ log = () => {}, spawnImpl = spawn, fs: io = fs,
   platform = process.platform, env = process.env, freshTotpImpl = freshTotp,
-  prepareClientImpl = releaseCiscoUi, openClientImpl = openCiscoUi, shouldOpenClient = () => false,
-  checkPostureImpl = postureUploadFailed, postureDelaysMs = [15000, 40000, 95000],
+  prepareClientImpl = releaseCiscoUi, openClientImpl = openCiscoUi,
   statusTimeoutMs = 15000, connectTimeoutMs = 180000, disconnectTimeoutMs = 30000 } = {}) {
   let mutating = false;
   const writeLog = (stage, event, extra = {}) => {
@@ -183,7 +159,6 @@ function createCiscoBackend({ log = () => {}, spawnImpl = spawn, fs: io = fs,
       let lastState = null, totalBytes = 0, statePending = false;
       const sent = new Set();
       const otpAbort = new AbortController();
-      let postureTimer, uploadFailed = false;
       const buffers = { stdout: '', stderr: '' };
       const decoders = { stdout: outputDecoder(), stderr: outputDecoder() };
       const defaultSuffix = { stdout: false, stderr: false };
@@ -196,7 +171,6 @@ function createCiscoBackend({ log = () => {}, spawnImpl = spawn, fs: io = fs,
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        clearTimeout(postureTimer);
         signal?.removeEventListener('abort', abort);
         otpAbort.abort();
         const done = () => {
@@ -220,31 +194,13 @@ function createCiscoBackend({ log = () => {}, spawnImpl = spawn, fs: io = fs,
         done();
       };
       const abort = () => finish(failure('CISCO_CANCELLED'));
-      const timer = setTimeout(() => finish(failure(uploadFailed ? 'CISCO_POSTURE_UPLOAD' : 'CISCO_TIMEOUT')), timeoutMs);
+      const timer = setTimeout(() => finish(failure('CISCO_TIMEOUT')), timeoutMs);
       signal?.addEventListener('abort', abort, { once: true });
       if (signal?.aborted) { abort(); return; }
-      const write = (value, onWritten) => {
-        if (settled || signal?.aborted) return;
-        if (!child?.stdin?.writable) return finish(failure('CISCO_PROCESS_FAILED'));
-        try { child.stdin.write(encodeInput(`${value}\n`, decoders.stdout.encoding), error => {
-          if (error) finish(failure('CISCO_PROCESS_FAILED'));
-          else if (!settled && !signal?.aborted) onWritten?.();
-        }); }
+      const write = value => {
+        if (settled || signal?.aborted || !child?.stdin?.writable) return;
+        try { child.stdin.write(encodeInput(`${value}\n`, decoders.stdout.encoding), error => { if (error) finish(failure('CISCO_PROCESS_FAILED')); }); }
         catch { finish(failure('CISCO_PROCESS_FAILED')); }
-      };
-      // The CLI remains the sole authority for connection state. A failed
-      // HostScan upload can still recover before the normal connect timeout.
-      const checkPosture = index => {
-        if (settled || index >= postureDelaysMs.length) return;
-        postureTimer = setTimeout(async () => {
-          let failed = false;
-          try { failed = await checkPostureImpl(started, otpAbort.signal); } catch {}
-          if (settled || signal?.aborted) return;
-          if (failed === true) {
-            uploadFailed = true;
-            report('postureUploadFailed');
-          } else checkPosture(index + 1);
-        }, postureDelaysMs[index]);
       };
       const flushState = () => {
         if (settled || !statePending) return;
@@ -279,7 +235,7 @@ function createCiscoBackend({ log = () => {}, spawnImpl = spawn, fs: io = fs,
         Promise.resolve().then(() => freshTotpImpl(profile.totp, { signal: otpAbort.signal })).then(code => {
           if (settled || signal?.aborted) return;
           if (typeof code !== 'string' || !/^\d{6,8}$/.test(code)) { finish(failure('CISCO_TOTP_FAILED')); return; }
-          write(code, () => { report('waitingCisco'); checkPosture(0); });
+          write(code);
         }, error => { if (!settled) finish(failure(error?.code === 'CISCO_CANCELLED' ? 'CISCO_CANCELLED' : 'CISCO_TOTP_FAILED')); });
       };
       const processRecord = text => {
@@ -398,7 +354,7 @@ function createCiscoBackend({ log = () => {}, spawnImpl = spawn, fs: io = fs,
         const checked = chosen === 'connect' ? validateProfile(options.profile) : undefined;
         result = await run(chosen, { ...options, profile: checked, cliPath: current.cliPath });
       }
-      if (!options.signal?.aborted && shouldOpenClient()) {
+      if (!options.signal?.aborted) {
         try { const opened = await openClientImpl(current.cliPath); writeLog('client-ui', opened === false ? 'not-found' : 'opened'); }
         catch { writeLog('client-ui', 'failed'); }
       }
@@ -406,15 +362,6 @@ function createCiscoBackend({ log = () => {}, spawnImpl = spawn, fs: io = fs,
     } finally { mutating = false; }
   }
   return {
-    openClient: async ({ cliPath = '' } = {}) => {
-      if (mutating) throw failure('CISCO_BUSY');
-      const executable = await discover(cliPath);
-      if (mutating) throw failure('CISCO_BUSY');
-      try {
-        if (await openClientImpl(executable) === false) throw failure('CISCO_UI_NOT_FOUND');
-      } catch { throw failure('CISCO_UI_NOT_FOUND'); }
-      writeLog('client-ui', 'opened');
-    },
     status: (options = {}) => run('status', options),
     connect: ({ profile, signal, onStatus } = {}) => {
       let checked;

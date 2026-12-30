@@ -1,8 +1,8 @@
 {
-  "name": "codex-companion",
-  "version": "0.5.26",
-  "description": "Codex Companion Mini • Personal для Windows",
-  "author": "GBUSHERgithub",
+  "name": "companion-mini-public",
+  "version": "0.5.4",
+  "description": "Панель Companion Mini для Windows с виджетом и двумя подключениями",
+  "author": "Companion Mini",
   "private": true,
   "main": "src/main.cjs",
   "scripts": {
@@ -18,8 +18,8 @@
     "electron-builder": "26.15.3"
   },
   "build": {
-    "appId": "org.example.codex-companion.public",
-    "productName": "Codex Companion Public",
+    "appId": "studio.companion.mini.public",
+    "productName": "Companion Mini Public",
     "asar": true,
     "npmRebuild": false,
     "directories": {
@@ -34,8 +34,9 @@
     ],
     "win": {
       "target": "zip",
+      "icon": "assets/icon.ico",
       "signExecutable": false,
-      "artifactName": "Codex-Companion-${version}-Windows-x64.zip"
+      "artifactName": "Companion-Mini-${version}-Windows-x64.zip"
     }
   }
 }

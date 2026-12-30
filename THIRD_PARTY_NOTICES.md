@@ -1,20 +1,14 @@
 # Third-party notices
 
-Independent project. Codex, OpenAI and other product names belong to their respective owners.
-No endorsement is implied. Electron (MIT), ssh2 (MIT) and build tools are installed separately.
-Keep all runtime and dependency notices when distributing builds.
+This personal utility uses Electron (MIT, with Chromium/Node.js notices included in the packaged runtime) and ssh2 (MIT, copyright Brian White). Dependency license texts are retained in the bundled dependency packages. Electron runtime notices are distributed alongside the executable.
 
-Bundled sources and assets with license texts in this tree:
+The edge panel ports the geometry and visual design of the personal Codex Side Panel. The Codex/OpenAI glyph for the panel, application, and tray icons comes from that project. No Apple font, macOS binary, or OpenAI authentication data is bundled.
 
-- [ICAL.js](src/vendor/ical/LICENSE) — MPL-2.0, see also https://github.com/kewisch/ical.js
-- [Lucide](src/vendor/lucide/LICENSE) — ISC and MIT, including derived SVG paths.
-- [@xmldom/xmldom](src/vendor/xmldom/LICENSE) — MIT.
-
-Historical attribution retained from earlier versions follows.
+Codex and OpenAI are trademarks of their respective owners. This utility is not an official OpenAI application.
 
 ## Codenotch side-notch shape
 
-The former side panel (excluded here) was ported from the Mac
+The `notchPath` shape in `src/widget.js` is ported from the Mac
 `CodexEdgeNotchShape`, itself adapted from `SideNotchShape.swift` in
 [Codenotch](https://github.com/vinzdg/codenotch).
 
@@ -41,14 +35,3 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 Cisco and AnyConnect are trademarks of Cisco. This utility controls the separately installed official Cisco CLI; no Cisco client binary is bundled. The TOTP implementation uses Node.js crypto and follows RFC 6238.
-
-Optional local Amnezia Premium engine: amnezia-box (GPL-3.0), official upstream https://github.com/amnezia-vpn/amnezia-box, v1.260910.0. The engine and its configuration are excluded.
-
-Optional room controls use the installed MonSwitch CLI (MIT OR Apache-2.0) and AudioDeviceCmdlets 3.1.0.2 (MIT; Francois Gendron; https://www.powershellgallery.com/packages/AudioDeviceCmdlets/3.1.0.2). The separately installed modules are not bundled in the ASAR.
-
-Original MonSwitch artwork is excluded. The public interface uses Lucide icons.
-
-ical.js 2.2.1 — MPL-2.0, vendored src/vendor/ical/LICENSE. @xmldom/xmldom 0.9.12 — MIT, vendored src/vendor/xmldom/LICENSE. Sources available from npm packages and official upstream repositories.
-
-## Lucide Static 1.96.0
-ISC license; official package https://www.npmjs.com/package/lucide-static . Source SVGs and license preserved under src/vendor/lucide; application symbols use the same paths.
