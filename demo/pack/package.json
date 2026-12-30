@@ -1,0 +1,1 @@
+{"name":"companion-demo-pack","private":true,"version":"1.0.0","type":"module","dependencies":{"@electron/asar":"4.0.1","7zip-bin":"5.2.0","electron":"45.0.0","rcedit":"4.0.1"}}

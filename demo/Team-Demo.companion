@@ -1,0 +1,86 @@
+{
+  "format": "companion-demo",
+  "version": 1,
+  "servers": [
+    {
+      "id": "main",
+      "name": "Командный",
+      "host": "team.example.org",
+      "port": 22
+    }
+  ],
+  "apps": [
+    {
+      "id": "codex",
+      "name": "Codex",
+      "route": "main"
+    },
+    {
+      "id": "copilot",
+      "name": "Microsoft Copilot",
+      "route": "main"
+    },
+    {
+      "id": "vscode",
+      "name": "VS Code",
+      "route": "main"
+    },
+    {
+      "id": "discord",
+      "name": "Discord",
+      "route": "main"
+    },
+    {
+      "id": "notepad",
+      "name": "Блокнот",
+      "route": "system"
+    },
+    {
+      "id": "telegram",
+      "name": "Telegram",
+      "route": "main"
+    }
+  ],
+  "sites": [
+    {
+      "domain": "docs.example.org",
+      "route": "system"
+    },
+    {
+      "domain": "example.org",
+      "route": "main"
+    },
+    {
+      "domain": "youtube.com",
+      "route": "main"
+    },
+    {
+      "domain": "chatgpt.com",
+      "route": "main"
+    },
+    {
+      "domain": "copilot.com",
+      "route": "main"
+    },
+    {
+      "domain": "copilot.cloud.microsoft",
+      "route": "main"
+    },
+    {
+      "domain": "copilot.microsoft.com",
+      "route": "main"
+    },
+    {
+      "domain": "discord.com",
+      "route": "main"
+    },
+    {
+      "domain": "claude.ai",
+      "route": "main"
+    },
+    {
+      "domain": "gemini.google.com",
+      "route": "main"
+    }
+  ]
+}

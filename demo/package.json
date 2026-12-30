@@ -1,0 +1,16 @@
+{
+  "name": "companion-desktop-demo",
+  "productName": "Companion Demo",
+  "version": "1.0.0",
+  "description": "Отдельная демонстрационная версия Компаньона для Windows",
+  "author": "Companion",
+  "private": true,
+  "main": "src/main.cjs",
+  "scripts": {
+    "test": "node --test test/*.test.cjs",
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "45.0.0"
+  }
+}
